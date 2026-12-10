@@ -2,8 +2,14 @@ import { createRequire } from "node:module";
 import { password } from "@inquirer/prompts";
 import { Command } from "commander";
 import { type Result, ResultAsync } from "neverthrow";
+import {
+  findMonthlyApprovalRequest,
+  type MonthlyApprovalInput,
+  submitMonthlyApprovalRequest,
+} from "../clockify/approval.js";
 import { createClockifyClient } from "../clockify/client.js";
 import { buildProjectUpdatePayload, buildTimeEntryUpdatePayload } from "../clockify/payloads.js";
+import type { ApprovalRequest } from "../clockify/schemas.js";
 import {
   defaultApiBaseUrl,
   defaultReportsBaseUrl,
@@ -19,6 +25,7 @@ import type { AppError } from "../errors/app-error.js";
 import { readApiKey, saveApiKey } from "../keychain/keychain.js";
 import { formatValue, parseOutputFormat } from "../output/format.js";
 import {
+  type ApprovalRequestOptions,
   type ProjectCreateOptions,
   type ProjectCustomFieldUpdateOptions,
   type ProjectListOptions,
@@ -35,6 +42,7 @@ import {
   type UserGroupMembershipOptions,
   type UserInviteOptions,
   type UsersListOptions,
+  validateApprovalRequestOptions,
   validateProjectCreateOptions,
   validateProjectCustomFieldUpdateOptions,
   validateProjectListOptions,
@@ -144,6 +152,19 @@ const printFormatted = (io: Io, value: unknown, formatOption?: string): void => 
 
   io.stdout.write(formatValue(value, format.value));
 };
+
+const toApprovalOutput = (month: string, request: ApprovalRequest | undefined) => ({
+  month,
+  request:
+    request == null
+      ? null
+      : {
+          id: request.id,
+          state: request.status.state,
+          start: request.dateRange.start,
+          end: request.dateRange.end,
+        },
+});
 
 export const createProgram = ({
   io = { stdout: process.stdout, stderr: process.stderr },
@@ -979,6 +1000,61 @@ export const createProgram = ({
         },
       );
     });
+
+  const approvalRequests = program
+    .command("approval-requests")
+    .description("Clockify monthly approval request commands");
+
+  const addApprovalRequestCommand = (
+    name: string,
+    description: string,
+    run: (
+      client: ReturnType<typeof createClockifyClient>,
+      input: MonthlyApprovalInput,
+    ) => ResultAsync<ApprovalRequest | undefined, AppError>,
+  ): void => {
+    approvalRequests
+      .command(name)
+      .requiredOption("--month <yyyy-mm>", "Target month")
+      .option("--profile <profile>", "Profile name")
+      .option("--workspace-id <id>", "Workspace id")
+      .description(description)
+      .action(async (options: ApprovalRequestOptions) => {
+        await runTask(
+          io,
+          resultToAsync(validateApprovalRequestOptions(options)).andThen((validOptions) =>
+            buildClientForWorkspace(validOptions.profile, validOptions.workspaceId).andThen(
+              ({ profile, client }) =>
+                client
+                  .getCurrentUser()
+                  .andThen((user) =>
+                    run(client, {
+                      workspaceId: profile.workspaceId,
+                      userId: user.id,
+                      month: validOptions.month,
+                    }),
+                  )
+                  .map((request) => ({ month: validOptions.month, request })),
+            ),
+          ),
+          ({ month, request }) => {
+            printFormatted(io, toApprovalOutput(month, request), "json");
+          },
+        );
+      });
+  };
+
+  addApprovalRequestCommand(
+    "status",
+    "Show whether your timesheet for a month is submitted",
+    findMonthlyApprovalRequest,
+  );
+
+  addApprovalRequestCommand(
+    "submit",
+    "Submit your timesheet for a month to the approver",
+    submitMonthlyApprovalRequest,
+  );
 
   return program;
 };

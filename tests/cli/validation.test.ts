@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   validateIsoDateTime,
+  validateMonth,
   validateOptionalIsoDateTime,
   validateOptionalText,
   validatePageOptions,
@@ -202,5 +203,16 @@ describe("CLI validation", () => {
     expect(validateUserInviteOptions({ email: "bad" })._unsafeUnwrapErr().message).toBe(
       "Email must be an email address.",
     );
+  });
+});
+
+describe("month validation", () => {
+  it("accepts YYYY-MM only", () => {
+    expect(validateMonth("2026-12", "Month")._unsafeUnwrap()).toBe("2026-12");
+    for (const value of ["2026-13", "2026-1", "2026-12-01", "12"]) {
+      expect(validateMonth(value, "Month")._unsafeUnwrapErr().message).toBe(
+        "Month must be a month as YYYY-MM.",
+      );
+    }
   });
 });

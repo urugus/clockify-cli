@@ -135,6 +135,26 @@ export const workspaceUserSchema = z
 
 export type WorkspaceUser = z.infer<typeof workspaceUserSchema>;
 
+export const approvalRequestSchema = z
+  .object({
+    id: z.string().min(1),
+    owner: z.object({ userId: z.string().min(1) }).passthrough(),
+    dateRange: z
+      .object({
+        start: z.string().datetime({ offset: true }),
+        end: z.string().datetime({ offset: true }),
+      })
+      .passthrough(),
+    status: z.object({ state: z.string().min(1) }).passthrough(),
+  })
+  .passthrough();
+
+export type ApprovalRequest = z.infer<typeof approvalRequestSchema>;
+
+const approvalRequestItemSchema = z
+  .object({ approvalRequest: approvalRequestSchema })
+  .passthrough();
+
 export const deleteResultSchema = z
   .object({
     deleted: z.boolean(),
@@ -210,3 +230,15 @@ export const decodeWorkspaceUsers = (value: unknown): Result<readonly WorkspaceU
 
 export const decodeWorkspaceUser = (value: unknown): Result<WorkspaceUser, AppError> =>
   parseSchema(workspaceUserSchema, value, "Clockify workspace user response is invalid.");
+
+export const decodeApprovalRequest = (value: unknown): Result<ApprovalRequest, AppError> =>
+  parseSchema(approvalRequestSchema, value, "Clockify approval request response is invalid.");
+
+export const decodeApprovalRequests = (
+  value: unknown,
+): Result<readonly ApprovalRequest[], AppError> =>
+  parseSchema(
+    z.array(approvalRequestItemSchema),
+    value,
+    "Clockify approval requests response is invalid.",
+  ).map((items) => items.map((item) => item.approvalRequest));
