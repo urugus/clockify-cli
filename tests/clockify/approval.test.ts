@@ -108,6 +108,18 @@ describe("monthly approval requests", () => {
     const result = await submitMonthlyApprovalRequest(clientWithFetch(fetchImpl), input);
 
     expect(result._unsafeUnwrap().id).toBe("u1-2026-12");
+    expect(result._unsafeUnwrap().note).toBe("a b");
+  });
+
+  it("keeps control characters that JSON allows", async () => {
+    const note = `a${String.fromCharCode(0x85)}b`;
+    const fetchImpl = vi
+      .fn<FetchLike>()
+      .mockResolvedValue(page({ ...request("u1", "2026-12"), note }));
+
+    const result = await findMonthlyApprovalRequest(clientWithFetch(fetchImpl), input);
+
+    expect(result._unsafeUnwrap()?.note).toBe(note);
   });
 
   it("ignores requests shorter than a month", async () => {

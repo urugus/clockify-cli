@@ -47,6 +47,7 @@ const findOwn = (
 
 // A request leaving the list mid-search moves later rows to an earlier page, which can
 // skip one across a page boundary. Reading the pages again from last to first catches it.
+// Page numbers give no snapshot, so Clockify's duplicate rejection remains the backstop.
 const recheck = (
   client: ClockifyClient,
   input: MonthlyApprovalInput,

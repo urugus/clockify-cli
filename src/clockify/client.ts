@@ -264,7 +264,10 @@ const stripControlCharacters =
 
     const text = await response.text();
 
-    return new Response(text.replace(/\p{Cc}/gu, " "), {
+    // Only U+0000-U+001F are invalid inside JSON strings; later control characters stay.
+    const sanitized = text.replace(/\p{Cc}/gu, (char) => (char < " " ? " " : char));
+
+    return new Response(sanitized, {
       status: response.status,
       headers: response.headers,
     });
