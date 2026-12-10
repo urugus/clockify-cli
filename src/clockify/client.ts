@@ -770,7 +770,7 @@ export const createClockifyClient = ({
     requestJson(
       apiBaseUrl,
       apiKey,
-      fetchImpl,
+      stripControlCharacters(fetchImpl),
       `/workspaces/${encodePath(input.workspaceId)}/approval-requests`,
       {
         method: "POST",

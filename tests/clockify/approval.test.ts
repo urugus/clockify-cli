@@ -76,6 +76,40 @@ describe("monthly approval requests", () => {
     expect(requestedUrls(fetchImpl)).toEqual([listUrl("PENDING", 1), listUrl("APPROVED", 1)]);
   });
 
+  it("rereads pages when a request may have slipped across a page boundary", async () => {
+    const fetchImpl = vi
+      .fn<FetchLike>()
+      .mockResolvedValueOnce(page(request("u2", "2026-12")))
+      // Another request left the list, so ours moved to page 1 before page 2 was read.
+      .mockResolvedValueOnce(page(request("u2", "2026-11")))
+      .mockResolvedValueOnce(page(request("u1", "2026-12")));
+
+    const result = await submitMonthlyApprovalRequest(clientWithFetch(fetchImpl), input);
+
+    expect(result._unsafeUnwrapErr().message).toBe("2026-12 is already submitted (PENDING).");
+    expect(requestedUrls(fetchImpl)).toEqual([
+      listUrl("PENDING", 1),
+      listUrl("PENDING", 2),
+      listUrl("PENDING", 1),
+    ]);
+  });
+
+  it("accepts a submission response containing raw control characters", async () => {
+    const body = JSON.stringify({ ...request("u1", "2026-12"), note: "a#b" }).replace(
+      "#",
+      String.fromCharCode(1),
+    );
+    const fetchImpl = vi
+      .fn<FetchLike>()
+      .mockResolvedValueOnce(page())
+      .mockResolvedValueOnce(page())
+      .mockResolvedValueOnce(new Response(body, { status: 201 }));
+
+    const result = await submitMonthlyApprovalRequest(clientWithFetch(fetchImpl), input);
+
+    expect(result._unsafeUnwrap().id).toBe("u1-2026-12");
+  });
+
   it("ignores requests shorter than a month", async () => {
     const weekly = {
       ...request("u1", "2026-12"),

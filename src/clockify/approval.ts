@@ -1,6 +1,7 @@
 import { errAsync, okAsync, type ResultAsync } from "neverthrow";
 import { type AppError, appError } from "../errors/app-error.js";
 import type { ClockifyClient, SubmittedApprovalState } from "./client.js";
+import type { PageResult } from "./pagination.js";
 import type { ApprovalRequest } from "./schemas.js";
 
 export type MonthlyApprovalInput = {
@@ -20,35 +21,68 @@ export const monthOfPeriodStart = (start: string): string =>
 const isMonthly = ({ dateRange }: ApprovalRequest): boolean =>
   Date.parse(dateRange.end) - Date.parse(dateRange.start) >= 27 * dayMs;
 
+const readPage = (
+  client: ClockifyClient,
+  input: MonthlyApprovalInput,
+  status: SubmittedApprovalState,
+  page: number,
+): ResultAsync<PageResult<ApprovalRequest>, AppError> =>
+  client.listApprovalRequests({
+    workspaceId: input.workspaceId,
+    status,
+    page,
+    pageSize: approvalPageSize,
+  });
+
+const findOwn = (
+  requests: readonly ApprovalRequest[],
+  { userId, month }: MonthlyApprovalInput,
+): ApprovalRequest | undefined =>
+  requests.find(
+    (request) =>
+      request.owner.userId === userId &&
+      monthOfPeriodStart(request.dateRange.start) === month &&
+      isMonthly(request),
+  );
+
+// A request leaving the list mid-search moves later rows to an earlier page, which can
+// skip one across a page boundary. Reading the pages again from last to first catches it.
+const recheck = (
+  client: ClockifyClient,
+  input: MonthlyApprovalInput,
+  status: SubmittedApprovalState,
+  page: number,
+): ResultAsync<ApprovalRequest | undefined, AppError> =>
+  page < 1
+    ? okAsync(undefined)
+    : readPage(client, input, status, page).andThen(({ items }) => {
+        const found = findOwn(items, input);
+
+        return found != null ? okAsync(found) : recheck(client, input, status, page - 1);
+      });
+
 const searchState = (
   client: ClockifyClient,
   input: MonthlyApprovalInput,
   status: SubmittedApprovalState,
   page: number,
 ): ResultAsync<ApprovalRequest | undefined, AppError> =>
-  client
-    .listApprovalRequests({
-      workspaceId: input.workspaceId,
-      status,
-      page,
-      pageSize: approvalPageSize,
-    })
-    .andThen(({ items }) => {
-      const found = items.find(
-        (request) =>
-          request.owner.userId === input.userId &&
-          monthOfPeriodStart(request.dateRange.start) === input.month &&
-          isMonthly(request),
-      );
-      // Results are newest first, so an older start means the month cannot appear later.
-      const exhausted =
-        items.length === 0 ||
-        items.some((request) => monthOfPeriodStart(request.dateRange.start) < input.month);
+  readPage(client, input, status, page).andThen(({ items }) => {
+    const found = findOwn(items, input);
 
-      return found != null || exhausted
-        ? okAsync(found)
-        : searchState(client, input, status, page + 1);
-    });
+    if (found != null) {
+      return okAsync(found);
+    }
+
+    // Results are newest first, so an older start means the month cannot appear later.
+    const exhausted =
+      items.length === 0 ||
+      items.some((request) => monthOfPeriodStart(request.dateRange.start) < input.month);
+
+    return exhausted
+      ? recheck(client, input, status, page - 1)
+      : searchState(client, input, status, page + 1);
+  });
 
 // Withdrawn and rejected requests can be submitted again, so they do not count.
 // PENDING is searched first so that a request approved mid-search is still found.
