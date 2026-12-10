@@ -4,7 +4,7 @@ A small command-line client for Clockify.
 
 This tool manages local Clockify profiles, stores API keys in macOS Keychain,
 and wraps common Clockify API operations for workspaces, projects, clients,
-tags, tasks, time entries, and timers.
+tags, tasks, time entries, timers, and monthly approval requests.
 
 ## Requirements
 
@@ -184,6 +184,28 @@ clockify user-groups list
 clockify user-groups add-user <group-id> <user-id>
 clockify user-groups remove-user <group-id> <user-id>
 ```
+
+Check whether your timesheet for a month is submitted, then submit it:
+
+```sh
+clockify approval-requests status --month 2026-12
+clockify approval-requests submit --month 2026-12
+```
+
+Both commands act on the authenticated user's monthly approval request and print
+JSON. `request` is `null` when the month is not submitted (including withdrawn or
+rejected requests); otherwise its `state` is `PENDING` or `APPROVED`:
+
+```json
+{
+  "month": "2026-12",
+  "request": null
+}
+```
+
+`submit` sends the timesheet to your approver. It exits with an error without
+sending anything when the month is already submitted. Searching the approval
+requests of a large workspace can take a while.
 
 Use a non-default profile or workspace:
 

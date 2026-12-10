@@ -122,6 +122,10 @@ export type UsersListOptions = ResourceListOptions & {
   readonly email?: string;
 };
 
+export type ApprovalRequestOptions = WorkspaceOption & {
+  readonly month: string;
+};
+
 export type UserInviteOptions = WorkspaceOption &
   FormatOption & {
     readonly email: string;
@@ -340,6 +344,11 @@ export const validateCustomFieldStatus = (
 
   return err(appError("validation_error", "Status must be INACTIVE, VISIBLE, or INVISIBLE."));
 };
+
+export const validateMonth = (value: string, field: string): Result<string, AppError> =>
+  /^\d{4}-(0[1-9]|1[0-2])$/.test(value)
+    ? ok(value)
+    : err(appError("validation_error", `${field} must be a month as YYYY-MM.`));
 
 export const validateAtLeastOnePresent = (
   entries: readonly (readonly [string, unknown])[],
@@ -638,4 +647,13 @@ export const validateUserInviteOptions = (
     format: options.format,
     email,
     sendEmail: options.sendEmail !== false,
+  }));
+
+export const validateApprovalRequestOptions = (
+  options: ApprovalRequestOptions,
+): Result<ApprovalRequestOptions, AppError> =>
+  validateMonth(options.month, "Month").map((month) => ({
+    profile: options.profile,
+    workspaceId: options.workspaceId,
+    month,
   }));

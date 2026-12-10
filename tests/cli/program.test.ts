@@ -36,6 +36,8 @@ const clockifyMocks = vi.hoisted(() => {
     removeUserFromGroup: vi.fn(),
     listUsers: vi.fn(),
     inviteUser: vi.fn(),
+    listApprovalRequests: vi.fn(),
+    submitApprovalRequest: vi.fn(),
   };
 
   return {
@@ -555,6 +557,56 @@ describe("CLI program", () => {
       email: "user@example.com",
       sendEmail: false,
     });
+  });
+
+  it("shows and submits monthly approval requests", async () => {
+    const { createProgram } = await import("../../src/cli/program.js");
+    const approval = {
+      id: "a1",
+      owner: { userId: "u1" },
+      dateRange: { start: "2026-11-30T15:00:00Z", end: "2026-12-31T14:59:59Z" },
+      status: { state: "PENDING" },
+    };
+    const none = await okAsync({ items: [], lastPage: true });
+    const run = async (...args: string[]) => {
+      const testIo = createTestIo();
+      await createProgram({ io: testIo.io }).parseAsync([
+        "node",
+        "clockify",
+        "approval-requests",
+        ...args,
+      ]);
+      return testIo;
+    };
+    const submitted = {
+      month: "2026-12",
+      request: { id: "a1", state: "PENDING", ...approval.dateRange },
+    };
+    clockifyMocks.client.listApprovalRequests.mockReturnValue(none);
+    clockifyMocks.client.submitApprovalRequest.mockReturnValue(await okAsync(approval));
+
+    const before = await run("status", "--month", "2026-12");
+    expect(JSON.parse(before.stdout())).toEqual({ month: "2026-12", request: null });
+    expect(clockifyMocks.client.submitApprovalRequest).not.toHaveBeenCalled();
+
+    const sent = await run("submit", "--month", "2026-12");
+    expect(JSON.parse(sent.stdout())).toEqual(submitted);
+
+    clockifyMocks.client.listApprovalRequests.mockReturnValue(
+      await okAsync({ items: [approval], lastPage: true }),
+    );
+
+    const after = await run("status", "--month", "2026-12");
+    expect(JSON.parse(after.stdout())).toEqual(submitted);
+
+    const again = await run("submit", "--month", "2026-12");
+    expect(again.stderr()).toBe("clockify: 2026-12 is already submitted (PENDING).\n");
+    expect(process.exitCode).toBe(1);
+    expect(clockifyMocks.client.submitApprovalRequest).toHaveBeenCalledTimes(1);
+
+    const invalid = await run("submit", "--month", "2026-13");
+    expect(invalid.stderr()).toBe("clockify: Month must be a month as YYYY-MM.\n");
+    expect(clockifyMocks.client.submitApprovalRequest).toHaveBeenCalledTimes(1);
   });
 
   it("prints errors and sets exit code", async () => {

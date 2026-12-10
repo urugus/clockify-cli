@@ -1,6 +1,6 @@
 ---
 name: clockify-cli-usage
-description: Help someone use the installed clockify CLI. Use this for configuring profiles, checking authentication, listing workspaces/projects/clients/tags/tasks/time entries, starting or stopping timers, exporting JSON or CSV, and choosing safe command examples.
+description: Help someone use the installed clockify CLI. Use this for configuring profiles, checking authentication, listing workspaces/projects/clients/tags/tasks/time entries, starting or stopping timers, checking or submitting monthly approval requests, exporting JSON or CSV, and choosing safe command examples.
 ---
 
 # clockify-cli Usage
@@ -185,6 +185,33 @@ Guidance:
   before suggesting execution when the user appears to be exploring.
 - `timer stop` defaults the end timestamp to now.
 - Use `--end <iso>` when the user needs an explicit stop time.
+
+## Monthly Approval Requests
+
+Check whether the authenticated user's timesheet for a month is submitted:
+
+```sh
+clockify approval-requests status --month 2026-12
+```
+
+`"request": null` means not submitted (withdrawn and rejected requests included).
+Otherwise `request.state` is `PENDING` or `APPROVED`.
+
+Submit the month:
+
+```sh
+clockify approval-requests submit --month 2026-12
+```
+
+Guidance:
+
+- `submit` sends the timesheet to the approver. Run it only when the owner of the
+  timesheet asked for that month to be submitted.
+- Before submitting, run `status` and check that the month's time entries are
+  complete.
+- An already submitted month fails without sending anything.
+- Both commands page through the workspace's approval requests and can take a
+  while.
 
 ## Response Style
 

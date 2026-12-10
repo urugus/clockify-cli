@@ -8,9 +8,12 @@ import {
   type PageResult,
 } from "./pagination.js";
 import {
+  type ApprovalRequest,
   type Client,
   type ClockifyUser,
   type DeleteResult,
+  decodeApprovalRequest,
+  decodeApprovalRequests,
   decodeClients,
   decodeProject,
   decodeProjectCustomFieldAssignment,
@@ -170,7 +173,24 @@ export type InviteUserInput = {
   readonly sendEmail: boolean;
 };
 
+export type SubmittedApprovalState = "PENDING" | "APPROVED";
+
+export type ListApprovalRequestsInput = ListWorkspaceResourceInput & {
+  readonly status: SubmittedApprovalState;
+};
+
+export type SubmitApprovalRequestInput = {
+  readonly workspaceId: string;
+  readonly periodStart: string;
+};
+
 export type ClockifyClient = {
+  readonly listApprovalRequests: (
+    input: ListApprovalRequestsInput,
+  ) => ResultAsync<PageResult<ApprovalRequest>, AppError>;
+  readonly submitApprovalRequest: (
+    input: SubmitApprovalRequestInput,
+  ) => ResultAsync<ApprovalRequest, AppError>;
   readonly getCurrentUser: () => ResultAsync<ClockifyUser, AppError>;
   readonly listWorkspaces: () => ResultAsync<readonly Workspace[], AppError>;
   readonly listProjects: (input: ListProjectsInput) => ResultAsync<PageResult<Project>, AppError>;
@@ -232,6 +252,37 @@ const parseJsonResponse = (
     decodeUnknownJson(json, context).map((decoded) => ({ json: decoded, response })),
   );
 
+// Approval responses can carry raw control characters, which JSON.parse rejects.
+const stripControlCharacters =
+  (fetchImpl: FetchLike): FetchLike =>
+  async (url, init) => {
+    const response = await fetchImpl(url, init);
+
+    if (!response.ok) {
+      return response;
+    }
+
+    const text = await response.text();
+
+    // Only U+0000-U+001F are invalid inside JSON strings; later control characters stay.
+    const sanitized = text.replace(/\p{Cc}/gu, (char) => (char < " " ? " " : char));
+
+    return new Response(sanitized, {
+      status: response.status,
+      headers: response.headers,
+    });
+  };
+
+// Clockify explains a rejected submission (e.g. an empty period) only in the body.
+const errorDetail = async (response: Response): Promise<string> => {
+  try {
+    const body = (await response.json()) as { readonly message?: unknown } | null;
+    return typeof body?.message === "string" ? ` ${body.message}` : "";
+  } catch {
+    return "";
+  }
+};
+
 const requestJson = (
   baseUrl: string,
   apiKey: string,
@@ -268,7 +319,15 @@ const requestJson = (
         );
       }
 
-      return err(appError("clockify_http_error", `Clockify HTTP ${response.status}: ${path}`));
+      const message = `Clockify HTTP ${response.status}: ${path}`;
+
+      if (path.endsWith("/approval-requests")) {
+        return ResultAsync.fromSafePromise(errorDetail(response)).andThen((detail) =>
+          err(appError("clockify_http_error", `${message}${detail}`)),
+        );
+      }
+
+      return err(appError("clockify_http_error", message));
     }
 
     if (response.status === 204) {
@@ -685,7 +744,46 @@ export const createClockifyClient = ({
       },
     ).andThen(({ json }) => decodeTimeEntry(json));
 
+  const listApprovalRequests = (
+    input: ListApprovalRequestsInput,
+  ): ResultAsync<PageResult<ApprovalRequest>, AppError> =>
+    listPage(
+      (page) => {
+        const params = appendKebabPageParams(new URLSearchParams(), page);
+        params.set("status", input.status);
+        params.set("sort-column", "START");
+        params.set("sort-order", "DESCENDING");
+
+        return requestJson(
+          apiBaseUrl,
+          apiKey,
+          stripControlCharacters(fetchImpl),
+          `/workspaces/${encodePath(input.workspaceId)}/approval-requests`,
+          {},
+          params,
+        );
+      },
+      decodeApprovalRequests,
+      input,
+    );
+
+  const submitApprovalRequest = (
+    input: SubmitApprovalRequestInput,
+  ): ResultAsync<ApprovalRequest, AppError> =>
+    requestJson(
+      apiBaseUrl,
+      apiKey,
+      stripControlCharacters(fetchImpl),
+      `/workspaces/${encodePath(input.workspaceId)}/approval-requests`,
+      {
+        method: "POST",
+        body: JSON.stringify({ period: "MONTHLY", periodStart: input.periodStart }),
+      },
+    ).andThen(({ json }) => decodeApprovalRequest(json));
+
   return {
+    listApprovalRequests,
+    submitApprovalRequest,
     getCurrentUser,
     listWorkspaces,
     listProjects,
